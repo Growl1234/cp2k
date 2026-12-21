@@ -11,10 +11,11 @@
 - VoronoiIPZ collective variable for proton tracking
   ([#5592](https://github.com/cp2k/cp2k/pull/5592))
 - Native spin polarization for GFN1/2-xTB ([#5611](https://github.com/cp2k/cp2k/pull/5611))
-- RI-RS GW for molecular and periodic systems ([#5621](https://github.com/cp2k/cp2k/pull/5621),
-  [#5780](https://github.com/cp2k/cp2k/pull/5780), [#5918](https://github.com/cp2k/cp2k/pull/5918),
-  [#6003](https://github.com/cp2k/cp2k/pull/6003), [#6036](https://github.com/cp2k/cp2k/pull/6036),
-  [#6447](https://github.com/cp2k/cp2k/pull/6447))
+- **Real Space Resolution-of-Identity for GW/RPA/HFX**
+  ([#5621](https://github.com/cp2k/cp2k/pull/5621), [#5780](https://github.com/cp2k/cp2k/pull/5780),
+  [#5918](https://github.com/cp2k/cp2k/pull/5918), [#6003](https://github.com/cp2k/cp2k/pull/6003),
+  [#6036](https://github.com/cp2k/cp2k/pull/6036), [#6447](https://github.com/cp2k/cp2k/pull/6447),
+  [#6627](https://github.com/cp2k/cp2k/pull/6627), [#6982](https://github.com/cp2k/cp2k/pull/6982))
 - Linearized RT-BSE and open-shell BSE ([#5627](https://github.com/cp2k/cp2k/pull/5627))
 - Tensorial DFT+U+J and self-consistent minimum-tracking linear response
   ([#5631](https://github.com/cp2k/cp2k/pull/5631))
@@ -167,6 +168,7 @@
   ([#6494](https://github.com/cp2k/cp2k/pull/6494), [#6510](https://github.com/cp2k/cp2k/pull/6510))
 - NEB wfn history fixes ([#6545](https://github.com/cp2k/cp2k/pull/6545),
   [#6578](https://github.com/cp2k/cp2k/pull/6578))
+- **Fix ADMM basis incorrectness** ([#7216](https://github.com/cp2k/cp2k/pull/7216))
 - **TODO**
 
 ______________________________________________________________________
