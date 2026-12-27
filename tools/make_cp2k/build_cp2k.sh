@@ -667,7 +667,7 @@ exec "\$@"
 } > "${LAUNCH_SCRIPT}"
 chmod 750 "${LAUNCH_SCRIPT}"
 
-# Create shortcut for launching the CP2K regression tests
+# Run the build-tree unit tests before testing the installed CP2K executable.
 {
   cat << ***
 #!/bin/bash
@@ -687,8 +687,19 @@ if [[ "${VERSION}" =~ ^p && -d /dev/shm ]]; then
 fi
 ***
   write_skala_model_exports
+  if [[ -f "${CMAKE_BUILD_PATH}/CTestTestfile.cmake" ]]; then
+    cat << ***
+if [[ "\${1:-}" != "--help" && "\${1:-}" != "-h" ]]; then
+  if ! ctest --test-dir "${CMAKE_BUILD_PATH}" --output-on-failure --no-tests=error \\
+      -j "\${CTEST_PARALLEL_LEVEL:-${NUM_PROCS}}" --timeout 600; then
+    printf '\\nSummary: Unit tests failed\\nStatus: FAILED\\n'
+    exit 1
+  fi
+fi
+***
+  fi
   cat << ***
-${CP2K_ROOT}/tests/do_regtest.py ${TESTOPTS} \$* ${INSTALL_PREFIX}/bin ${VERSION}
+"${CP2K_ROOT}/tests/do_regtest.py" ${TESTOPTS} "\$@" "${INSTALL_PREFIX}/bin" ${VERSION}
 ***
 } > "${INSTALL_PREFIX}"/bin/run_tests
 chmod 750 "${INSTALL_PREFIX}"/bin/run_tests

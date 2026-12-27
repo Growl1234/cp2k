@@ -24,29 +24,35 @@ adding functionality, please add a focused test where possible; improving covera
 contribution in its own right. Existing features yet to be covered by tests are tracked in issue
 [#4694](https://github.com/cp2k/cp2k/issues/4694).
 
-## How does it work?
+## Running the unit tests
 
-The regression suite is run by
-[`tests/do_regtest.py`](https://github.com/cp2k/cp2k/blob/master/tests/do_regtest.py). The driver:
+CMake builds the standalone unit tests by default. Set `-DBUILD_TESTING=OFF` to skip them.
+Run CTest from the source checkout after building CP2K. No installation is required.
 
-- runs the standalone unit-test executables in the installation directory of the binaries if CP2K is
-  built with the CMake option `-DCP2K_INSTALL_UNITTESTS=ON`;
-- runs the input-based tests listed through `tests/TEST_DIRS` and their `TEST_FILES.toml` files;
-- compares selected output values with validated references; and
-- prints a summary and writes detailed failures to `error_summary` in the test work directory.
+```shell
+ctest --test-dir build --output-on-failure
+ctest --test-dir build -R '^grid_unittest$' --output-on-failure
+```
 
-The driver reads the CP2K feature flags from `cp2k.<version> --version`, so test directories whose
-requirements are not met by the executable are skipped automatically.
+The second command runs a single test. MPI builds use two ranks per test. Each rank uses two
+OpenMP threads. Use `ctest --test-dir build -j 8` to run tests concurrently with a budget of eight
+CPU slots. Each test gets its own working directory under `build/Testing/`.
+
+## How the regression driver works
+
+[`tests/do_regtest.py`](https://github.com/cp2k/cp2k/blob/master/tests/do_regtest.py) reads the
+feature flags from `cp2k.<version> --version` and selects compatible directories from
+`tests/TEST_DIRS`. For each directory it runs the inputs in `TEST_FILES.toml` and compares selected
+output values with the references. It prints a summary and writes detailed failures to
+`error_summary` in the test work directory.
 
 ## Running the regtests
 
 ### Step 0: Build the executable
 
-Build CP2K first; see [Building from Source](../getting-started/build-from-source.md) or
-[Building with Spack](../getting-started/build-with-spack.md). A full run requires the selected
-`cp2k.<version>` executable and the corresponding `*_unittest.<version>` executables in the same
-binary directory. For example, the `psmp` variant normally uses a CMake build directory containing
-`build/bin/cp2k.psmp` and the `*.psmp` unit-test executables.
+Build CP2K as described in [Building from Source](../getting-started/build-from-source.md) or
+[Building with Spack](../getting-started/build-with-spack.md). The regression driver only needs
+the selected `cp2k.<version>` executable, for example `build/bin/cp2k.psmp` or `install/bin/cp2k.psmp`.
 
 ### Step 1: Preparation
 
@@ -73,7 +79,7 @@ The current interface is:
 
 `<binary-dir>` is the directory containing the executables. `<version>` is their suffix, such as
 `psmp`, `ssmp`, `pdbg`, or `sdbg`. Thus, for `<binary-dir> = ./build/bin` and `<version> = psmp`,
-the driver runs `./build/bin/cp2k.psmp` and the matching unit-test executables.
+the driver runs `./build/bin/cp2k.psmp`.
 
 A typical local MPI/OpenMP run is:
 
@@ -96,7 +102,7 @@ usage: do_regtest.py [-h] [--mpiranks MPIRANKS] [--ompthreads OMPTHREADS]
                      [--keepalive] [--flagslow] [--debug]
                      [--restrictdir RESTRICTDIR] [--skipdir SKIPDIR]
                      [--workbasedir WORKBASEDIR] [--cp2kdatadir CP2KDATADIR]
-                     [--skip_unittests] [--skip_regtests]
+                     [--testdirs TESTDIRS]
                      binary_dir version
 ```
 
@@ -120,7 +126,6 @@ Other commonly useful options are:
   check;
 - `--restrictdir REGEX` and `--skipdir REGEX`: include or exclude test directories by regular
   expression; either option may be repeated;
-- `--skip_unittests` or `--skip_regtests`: deliberately omit one part of the suite;
 - `--timeout SECONDS` and `--maxerrors N`: limit the duration of individual tests and the number of
   errors before aborting;
 - `--mpiexec 'COMMAND ... {N} ...'`: use a site-specific MPI launcher, where `{N}` is replaced by
@@ -153,8 +158,7 @@ messages to `error_summary`. A test result can be one of the following:
 
 - **`OK`**: The executable completed and all requested comparisons passed. The execution time is
   also shown.
-- **`RUNTIME FAIL`**: The CP2K or unit-test executable stopped unexpectedly or returned a nonzero
-  status.
+- **`RUNTIME FAIL`**: The CP2K executable stopped unexpectedly or returned a nonzero status.
 - **`WRONG RESULT`**: The calculation completed, but at least one compared quantity differs from its
   reference.
 - **`TIMED OUT`**: The test exceeded the configured `--timeout`.
@@ -353,8 +357,3 @@ cd /PATH/TO/cp2k-source
 
 When a compatible data directory is not available in the source tree, explicitly add the option
 `--cp2kdatadir /PATH/TO/data` or set the environment variable `CP2K_DATA_DIR`.
-
-Previously, the unit tests were always installed alongside the main CP2K executable, and the option
-`--skip_unittests` was necessary in case they were not available. With the introduction of CMake
-option `CP2K_INSTALL_UNITTESTS`, an opt-out installation no longer needs `--skip_unittests` in the
-subsequent regtests.

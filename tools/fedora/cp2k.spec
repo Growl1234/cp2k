@@ -127,6 +127,7 @@ rm tools/build_utils/fypp
 
 %conf
 cmake_common_args=(
+  "-DBUILD_TESTING:BOOL=ON"
   "-DCP2K_BLAS_VENDOR:STRING=FlexiBLAS"
   "-DCP2K_USE_EVERYTHING:BOOL=OFF"
   "-DCP2K_USE_STATIC_BLAS:BOOL=OFF"
@@ -176,46 +177,12 @@ for mpi in '' mpich openmpi; do
   [ -n "$mpi" ] && module unload mpi/${mpi}-%{_arch}
 done
 
-# TODO: Properly separate the installation of unit tests
-rm -f %{buildroot}%{_bindir}/{*_unittest.*,unit_tests_ssmp.txt}
-rm -f %{buildroot}%{_libdir}/openmpi/bin/{*_unittest.*,unit_tests_psmp.txt}
-rm -f %{buildroot}%{_libdir}/mpich/bin/{*_unittest.*,unit_tests_psmp.txt}
-
 %check
-export CP2K_DATA_DIR=%{buildroot}%{_datadir}/cp2k/data
 # See %%_openmpi_load
 export PRTE_MCA_rmaps_default_mapping_policy=:oversubscribe
-for mpi in '' mpich openmpi ; do
-  if [ -n "$mpi" ]; then
-    # Another module load is done inside the do_regtest.sh. will use that instead
-    module load mpi/${mpi}-%{_arch}
-    bindir=${MPI_BIN}
-    libdir=${MPI_LIB}
-    test_common_args=(
-      "--skip_regtests"
-      "--ompthreads 2"
-      "--mpiranks 2")
-    # Note, final position arguments are also here
-    final_args=(
-      "psmp"
-    )
-  else
-    bindir=%{_bindir}
-    libdir=%{_libdir}
-    test_common_args=(
-      "--skip_regtests"
-      "--ompthreads 2"
-    )
-    final_args=(
-      "ssmp"
-    )
-  fi
-  # Run packaged do_regtest.sh with appropriate buildroot runpaths
-  # Note: Running unittests only in the spec file which are not packaged,
-  # so the binary folder should point to the build directory
-  env PATH=%{buildroot}${bindir}:${PATH} \
-    LD_LIBRARY_PATH=%{buildroot}${libdir}:${LD_LIBRARY_PATH} \
-    tests/do_regtest.py ${test_common_args[@]} %{_vpath_builddir}/bin ${final_args[@]}
+for mpi in '' mpich openmpi; do
+  [ -n "$mpi" ] && module load mpi/${mpi}-%{_arch}
+  %ctest --test-dir "%{_vpath_builddir}" --output-on-failure
   [ -n "$mpi" ] && module unload mpi/${mpi}-%{_arch}
 done
 

@@ -7,7 +7,7 @@ from asyncio.subprocess import DEVNULL, PIPE, STDOUT, Process
 from datetime import datetime
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Any, Coroutine, Dict, List, Optional, TextIO, Tuple, Union
+from typing import Any, Coroutine, Dict, List, Optional, TextIO, Tuple
 from statistics import mean, stdev
 import atexit
 import argparse
@@ -91,10 +91,6 @@ async def main() -> None:
     parser.add_argument("--skipdir", action="append", help=help)
     help = "Run only directories listed in given file, i.e overwrite TEST_DIRS."
     parser.add_argument("--testdirs", type=Path, help=help)
-    help = "Skip all unit tests."
-    parser.add_argument("--skip_unittests", action="store_true", help=help)
-    help = "Skip all regtests."
-    parser.add_argument("--skip_regtests", action="store_true", help=help)
 
     parser.add_argument("binary_dir", type=Path)
     parser.add_argument("version")
@@ -104,7 +100,7 @@ async def main() -> None:
     start_time = time.perf_counter()
 
     # Query CP2K binary for feature flags.
-    version_bytes, _ = await (await cfg.launch_exe("cp2k", "--version")).communicate()
+    version_bytes, _ = await (await cfg.launch_cp2k("--version")).communicate()
     version_output = version_bytes.decode("utf8", errors="replace")
     flags_line = re.search(r" cp2kflags:(.*)\n", version_output)
     if not flags_line:
@@ -140,43 +136,26 @@ async def main() -> None:
     shutil.copytree(cfg.cp2k_root / "tests", cfg.work_base_dir, symlinks=True)
     print(" done")
 
-    batches: List[Batch] = []
-
-    # Perform unittests when CMake option CP2K_INSTALL_UNITTESTS is ON (CMake will generate the
-    # unit_tests_{version}.txt listing the name of the binaries) and skip_unittests is not set.
-    unit_tests_fn = cfg.binary_dir / f"unit_tests_{cfg.version}.txt"
-    if not cfg.skip_unittests:
-        if unit_tests_fn.is_file():
-            for line in unit_tests_fn.read_text(encoding="utf8").split("\n"):
-                line = line.split("#", 1)[0].strip()
-                if line:
-                    batch = Batch(f"UNIT/{line}", cfg)
-                    batch.workdir.mkdir(parents=True)
-                    batch.unittests.append(Unittest(line.split()[0], batch.workdir))
-                    batches.append(batch)
-        else:
-            print(f"Warning: Could not find {unit_tests_fn}, skipping unittests.")
-
     # Read TEST_DIRS.
-    if not cfg.skip_regtests:
-        for line in cfg.test_dirs.read_text(encoding="utf8").split("\n"):
-            line = line.split("#", 1)[0].strip()
-            if not line:
-                continue
-            batch = Batch(line, cfg)
+    batches: List[Batch] = []
+    for line in cfg.test_dirs.read_text(encoding="utf8").split("\n"):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        batch = Batch(line, cfg)
 
-            # Read TEST_FILES.toml
-            try:
-                test_files_fn = Path(batch.src_dir / "TEST_FILES.toml")
-                test_files = tomllib.loads(test_files_fn.read_text(encoding="utf8"))
-            except Exception as e:
-                print(f"Error: Could not parse {test_files_fn}\n{e}")
-                sys.exit(1)
-            for inp_fn, matcher_specs in test_files.items():
-                batch.regtests.append(Regtest(inp_fn, matcher_specs, batch.workdir))
-                if cfg.smoketest:
-                    break  # run only one test per directory
-            batches.append(batch)
+        # Read TEST_FILES.toml
+        try:
+            test_files_fn = Path(batch.src_dir / "TEST_FILES.toml")
+            test_files = tomllib.loads(test_files_fn.read_text(encoding="utf8"))
+        except Exception as e:
+            print(f"Error: Could not parse {test_files_fn}\n{e}")
+            sys.exit(1)
+        for inp_fn, matcher_specs in test_files.items():
+            batch.regtests.append(Regtest(inp_fn, matcher_specs, batch.workdir))
+            if cfg.smoketest:
+                break  # run only one test per directory
+        batches.append(batch)
 
     # Check for nested test dirs.
     for batch_a in batches:
@@ -217,8 +196,7 @@ async def main() -> None:
         for num_done, task in enumerate(asyncio.as_completed(tasks)):
             batch_result = await task
             all_results += batch_result.results
-            if batch_result.batch.regtests:
-                dir_durations[batch_result.batch.name] = batch_result.duration
+            dir_durations[batch_result.batch.name] = batch_result.duration
             print(f">>> {batch_result.batch.workdir}")
             print("\n".join(str(r) for r in batch_result.results))
             print(f"<<< {batch_result.batch.workdir} ({num_done + 1}", end="")
@@ -350,8 +328,6 @@ class Config:
         self.max_errors = args.maxerrors
         self.restrictdirs = [d.rstrip("/") for d in args.restrictdir or ["*"]]
         self.skipdirs = [d.rstrip("/") for d in args.skipdir or []]
-        self.skip_unittests = args.skip_unittests
-        self.skip_regtests = args.skip_regtests
         self.test_dirs = args.testdirs or self.cp2k_root / "tests" / "TEST_DIRS"
         datestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
         self.work_base_dir = args.workbasedir.resolve() / f"TEST-{datestamp}"
@@ -401,8 +377,8 @@ class Config:
             return
         env[key] = str(launch_dir)
 
-    def launch_exe(
-        self, exe_stem: str, *args: str, cwd: Optional[Path] = None
+    def launch_cp2k(
+        self, *args: str, cwd: Optional[Path] = None
     ) -> Coroutine[Any, Any, Process]:
         env = os.environ.copy()
         if self.num_gpus > self.mpiranks:
@@ -423,8 +399,7 @@ class Config:
             env["MCL_COMM_MODE"] = "TEST_STUB"
             env["MCL_PROGRAM"] = "1"
             env["MCL_TEST_DATA"] = "MCL_LOG_1"
-        exe_name = f"{exe_stem}.{self.version}"
-        cmd = [str(self.binary_dir / exe_name)]
+        cmd = [str(self.binary_dir / f"cp2k.{self.version}")]
         if self.valgrind:
             cmd = ["valgrind", "--error-exitcode=42", "--exit-on-first-error=yes"] + cmd
         if self.use_mpi:
@@ -438,22 +413,11 @@ class Config:
 
 
 # ======================================================================================
-class Unittest:
-    """A unit test, ie. a standalone binary that matches '*_unittest.{cfg.version}'."""
-
-    def __init__(self, name: str, workdir: Path):
-        self.name = name
-        self.matcher_specs: List[Any] = []
-        self.out_path = workdir / (self.name + ".out")
-
-
-# ======================================================================================
 class Regtest:
     """A single input file to test, ie. a line in a TEST_FILES file."""
 
     def __init__(self, inp_fn: str, matcher_specs: List[Any], workdir: Path):
-        self.inp_fn = inp_fn
-        self.name = self.inp_fn
+        self.name = inp_fn
         self.matcher_specs = matcher_specs
         self.out_path = workdir / (self.name + ".out")
 
@@ -466,7 +430,6 @@ class Batch:
         parts = line.split()
         self.name = parts[0]
         self.requirements = parts[1:]
-        self.unittests: List[Unittest] = []
         self.regtests: List[Regtest] = []
         self.src_dir = cfg.cp2k_root / "tests" / self.name
         self.workdir = cfg.work_base_dir / self.name
@@ -489,7 +452,7 @@ class TestResult:
     def __init__(
         self,
         batch: Batch,
-        test: Union[Regtest, Unittest],
+        test: Regtest,
         spec: Optional[Dict[str, Any]],
         duration: Optional[float],
         status: TestStatus,
@@ -547,7 +510,7 @@ class Cp2kShell:
     async def start(self, output: Optional[TextIO] = None) -> None:
         if self._child is not None:
             return
-        self._child = await self.cfg.launch_exe("cp2k", "--shell", cwd=self.workdir)
+        self._child = await self.cfg.launch_cp2k("--shell", cwd=self.workdir)
         await self.ready(output)
         await self.sendline("HARSH")  # With harsh mode any error leads to an abort.
         await self.ready(output)
@@ -616,46 +579,11 @@ async def wait_for_child_process(
 # ======================================================================================
 async def run_batch(batch: Batch, cfg: Config) -> BatchResult:
     async with cfg.workers:
-        results = (await run_unittests(batch, cfg)) + (await run_regtests(batch, cfg))
+        if cfg.keepalive and batch.name not in KEEPALIVE_SKIP_DIRS:
+            results = await run_regtests_keepalive(batch, cfg)
+        else:
+            results = await run_regtests_classic(batch, cfg)
         return BatchResult(batch, results)
-
-
-# ======================================================================================
-async def run_unittests(batch: Batch, cfg: Config) -> List[TestResult]:
-    results: List[TestResult] = []
-    for test in batch.unittests:
-        start_time = time.perf_counter()
-        # Only grid_unittest requires the CP2K root directory as argument
-        if test.name == "grid_unittest":
-            child = await cfg.launch_exe(
-                test.name, str(cfg.cp2k_root), cwd=batch.workdir
-            )
-        else:
-            child = await cfg.launch_exe(test.name, cwd=batch.workdir)
-        output, returncode, timed_out = await wait_for_child_process(child, cfg.timeout)
-        duration = time.perf_counter() - start_time
-        test.out_path.write_bytes(output)
-        output_lines = output.decode("utf8", errors="replace").split("\n")
-        output_tail = "\n".join(output_lines[-100:])
-        error = "x" * 100 + f"\n{test.out_path}\n{output_tail}\n\n"
-        if timed_out:
-            error += f"Timed out after {duration} seconds."
-            results += [TestResult(batch, test, None, duration, "TIMED OUT", error)]
-        elif returncode != 0:
-            error += f"Runtime failure with code {returncode}."
-            results += [TestResult(batch, test, None, duration, "RUNTIME FAIL", error)]
-        else:
-            results += [TestResult(batch, test, None, duration, "OK")]
-
-    return results
-
-
-# ======================================================================================
-async def run_regtests(batch: Batch, cfg: Config) -> List[TestResult]:
-    if cfg.keepalive and batch.name not in KEEPALIVE_SKIP_DIRS:
-        return await run_regtests_keepalive(batch, cfg)
-    else:
-        return await run_regtests_classic(batch, cfg)
 
 
 # ======================================================================================
@@ -672,7 +600,7 @@ async def run_regtests_keepalive(batch: Batch, cfg: Config) -> List[TestResult]:
             try:
                 await asyncio.wait_for(shell.start(fh), timeout=cfg.timeout)
                 start_time = time.perf_counter()
-                await shell.sendline(f"RUN {test.inp_fn} __STD_OUT__")
+                await shell.sendline(f"RUN {test.name} __STD_OUT__")
                 await asyncio.wait_for(shell.ready(fh), timeout=cfg.timeout)
             except asyncio.TimeoutError:
                 timed_out = True
@@ -698,7 +626,7 @@ async def run_regtests_classic(batch: Batch, cfg: Config) -> List[TestResult]:
     for test in batch.regtests:
         start_time = time.perf_counter()
         start_dirsize = dirsize(batch.workdir)
-        child = await cfg.launch_exe("cp2k", test.inp_fn, cwd=batch.workdir)
+        child = await cfg.launch_cp2k(test.name, cwd=batch.workdir)
         output, returncode, timed_out = await wait_for_child_process(child, cfg.timeout)
         test.out_path.write_bytes(output)
         duration = time.perf_counter() - start_time

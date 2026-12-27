@@ -590,8 +590,8 @@ def install_cp2k(
     # expanded by build_cp2k.sh only after sourcing the toolchain setup file.
     preset_flag = f"    --preset {preset} \\\n" if preset else ""
     cmake_lines = " \\\n".join(f"      {arg}" for arg in cmake_args)
-    # Debug regtests run from the installation, not the large build tree.
-    cleanup = " && rm -rf ./build" if install and version.endswith("dbg") else ""
+    # Keep the unit tests and CTest metadata while dropping the debug objects.
+    cleanup = " && rm -rf ./build/src" if install and version.endswith("dbg") else ""
     output += rf"""
 # Install CP2K sources.
 WORKDIR /opt/cp2k
@@ -1044,20 +1044,11 @@ def install_cp2k_spack(
     use_externals = "-ue"
     if mpi_mode == "openmpi":
         use_externals = ""
-    # Remove the CMake build tree within the build step to keep the images small. Regression images
-    # copy only the installation, AiiDA, ASE, i-Pi, Manual, Phonopy, and Python images need only
-    # the installation, and convention images keep only the issue lists used by
-    # install/bin/summarize_issues.
-    if test_type in (
-        "aiida",
-        "ase",
-        "build",
-        "i-pi",
-        "manual",
-        "phonopy",
-        "python",
-        "regression",
-    ):
+    # Regression images need the build-tree tests. Other images only need the
+    # installation, except for the specific build artifacts used below.
+    if test_type == "regression":
+        cleanup = " && rm -rf ./build/src"
+    elif test_type in ("aiida", "ase", "build", "i-pi", "manual", "phonopy", "python"):
         cleanup = " && rm -rf ./build"
     elif test_type == "conventions":
         cleanup = " && find ./build -type f ! -name '*.issues' -delete"
@@ -1201,7 +1192,9 @@ RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_benchmarks {benchmark
             )
     elif test_type == "regression":
         output += rf"""
-# Run CP2K regression test
+# Run CTest from the build tree, then test the installed CP2K executable.
+COPY --from=build_cp2k /opt/cp2k/build ./build
+RUN ln -s install/share/cp2k/data data
 RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_tests {testopts} 2>&1 | tee /mnt/report.log; \
     grep -q '^Status:' /mnt/report.log || printf "\nSummary: Regression test run failed\nStatus: FAILED\n" | tee -a /mnt/report.log
 """
@@ -1425,6 +1418,7 @@ ENV CUDA_CACHE_DISABLE 1
 ENV ROCM_PATH /opt/rocm
 """
     elif stage == "install":
+        packages = gcc_compilers + (" cmake" if test_type == "regression" else "")
         output = rf"""
 ###### Stage 3: Install CP2K ######
 
@@ -1433,7 +1427,7 @@ FROM "${{BASE_IMAGE}}" AS install_cp2k
         if "fedora" in base_image:
             output += rf"""
 RUN dnf -qy install \
-    {gcc_compilers} \
+    {packages} \
     python3 \
     liblsan \
     && dnf clean -q all
@@ -1442,7 +1436,7 @@ RUN dnf -qy install \
             output += rf"""
 RUN zypper --non-interactive --quiet ref && \
     zypper --non-interactive --quiet in --no-recommends \
-    {gcc_compilers} \
+    {packages} \
     python313 \
     && zypper --non-interactive --quiet clean --all
 """
@@ -1450,7 +1444,7 @@ RUN zypper --non-interactive --quiet ref && \
             output += rf"""
 RUN dnf -y install dnf-plugins-core && \
     dnf --enablerepo=crb -qy install \
-    {gcc_compilers} \
+    {packages} \
     python3 \
     python3-pip \
     && dnf clean -q all
@@ -1464,7 +1458,7 @@ ARG APT_GET="apt-get -o APT::Sandbox::User=root -qq"
                 output += rf"""
 RUN ${{APT_GET}} update && \
     ${{APT_GET}} install --no-install-recommends \
-    {gcc_compilers} \
+    {packages} \
     python3 \
     python3-dev \
     && rm -rf /var/lib/apt/lists/*
@@ -1473,7 +1467,7 @@ RUN ${{APT_GET}} update && \
                 output += rf"""
 RUN ${{APT_GET}} update && \
     ${{APT_GET}} install --no-install-recommends \
-    {gcc_compilers} \
+    {packages} \
     python3 \
     && rm -rf /var/lib/apt/lists/*
 """

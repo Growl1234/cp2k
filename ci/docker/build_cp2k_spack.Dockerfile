@@ -31,7 +31,7 @@ ARG APT_GET="apt-get -o APT::Sandbox::User=root -qq"
 
 RUN ${APT_GET} update && \
     ${APT_GET} install --no-install-recommends \
-    g++ gcc gfortran \
+    cmake g++ gcc gfortran \
     python3 \
     && rm -rf /var/lib/apt/lists/*
 
@@ -42,6 +42,10 @@ COPY --from=build_cp2k /opt/cp2k/spack/spack/opt/spack ./spack/spack/opt/spack
 
 # Install CP2K
 COPY --from=build_cp2k /opt/cp2k/install ./install
+
+# Run the unit tests from the build tree.
+COPY --from=build_cp2k /opt/cp2k/build ./build
+RUN ln -s install/share/cp2k/data data
 
 # Install CP2K regression tests
 COPY ./tests ./tests

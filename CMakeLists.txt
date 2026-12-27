@@ -70,11 +70,11 @@ endif()
 find_package(PkgConfig)
 
 # ##############################################################################
-# Define the paths for static libraries and executables
+# Build-tree output directories
 # ##############################################################################
-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY
-    ${PROJECT_BINARY_DIR}/lib
-    CACHE PATH "Single output directory for building all libraries.")
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/lib)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/lib)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/bin)
 
 # Search for rocm in common locations
 foreach(__var ROCM_ROOT CRAY_ROCM_ROOT ORNL_ROCM_ROOT CRAY_ROCM_PREFIX
@@ -94,7 +94,6 @@ option(CMAKE_POSITION_INDEPENDENT_CODE "Enable position independent code" ON)
 option(CP2K_ENABLE_CONSISTENCY_CHECKS
        "Check that the list of compiled files and files contained in src match"
        OFF)
-option(CP2K_INSTALL_UNITTESTS "Install unit-test executables" ON)
 
 option(CP2K_USE_EVERYTHING
        "Enable all dependencies. They can be individually turned off again."
@@ -361,10 +360,6 @@ if(CP2K_ENABLE_CONSISTENCY_CHECKS)
       CACHE BOOL "" FORCE)
   return()
 endif()
-
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY
-    ${PROJECT_BINARY_DIR}/bin
-    CACHE PATH "Single output directory for building all executables.")
 
 # Python
 #
@@ -1030,9 +1025,51 @@ include(CompilerConfiguration)
 include(CheckCompilerSupport)
 
 include(GNUInstallDirs)
+include(CTest)
 
-# subdirectories
 add_subdirectory(src)
+
+# Register tests here so that CI can discard build/src after installation.
+if(BUILD_TESTING)
+  set(_processors 2)
+  if(CP2K_USE_MPI)
+    set(_mpiexec ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2
+                 ${MPIEXEC_PREFLAGS})
+    set(_mpi_postflags ${MPIEXEC_POSTFLAGS})
+    set(_processors 4)
+  endif()
+
+  foreach(_test IN LISTS CP2K_UNITTESTS)
+    set(_args)
+    if(_test STREQUAL "grid_unittest")
+      set(_args "${PROJECT_SOURCE_DIR}")
+    endif()
+    set(_workdir "${PROJECT_BINARY_DIR}/Testing/${_test}")
+    file(MAKE_DIRECTORY "${_workdir}")
+    add_test(
+      NAME ${_test}
+      COMMAND ${_mpiexec} $<TARGET_FILE:${_test}> ${_mpi_postflags} ${_args}
+      WORKING_DIRECTORY "${_workdir}")
+  endforeach()
+  set_tests_properties(
+    ${CP2K_UNITTESTS}
+    PROPERTIES LABELS
+               "unittest"
+               PROCESSORS
+               ${_processors}
+               ENVIRONMENT
+               "CP2K_DATA_DIR=${PROJECT_SOURCE_DIR}/data;OMP_NUM_THREADS=2"
+               ENVIRONMENT_MODIFICATION
+               "LD_LIBRARY_PATH=path_list_prepend:$<TARGET_FILE_DIR:cp2k>")
+  if(CP2K_USE_CUDA
+     OR CP2K_USE_HIP
+     OR CP2K_USE_OPENCL)
+    set_tests_properties(${CP2K_UNITTESTS} PROPERTIES RESOURCE_LOCK gpu)
+  endif()
+else()
+  # CMake leaves this file behind when switching BUILD_TESTING off.
+  file(REMOVE "${PROJECT_BINARY_DIR}/CTestTestfile.cmake")
+endif()
 
 get_target_property(CP2K_LIBS cp2k_link_libs INTERFACE_LINK_LIBRARIES)
 configure_file(cmake/libcp2k.pc.in libcp2k.pc @ONLY)
@@ -1423,8 +1460,14 @@ endif()
 
 message(
   "\n"
-  "After building CP2K the regtests can be run with the following command:\n"
-  "  ${PROJECT_SOURCE_DIR}/tests/do_regtest.py ${PROJECT_BINARY_DIR}/bin ${__cp2k_ext}\n"
+  "After building CP2K the regtests can be run with the following command:\n")
+
+if(BUILD_TESTING)
+  message(
+    "Unit tests: ctest --test-dir ${PROJECT_BINARY_DIR} --output-on-failure")
+endif()
+message(
+  "Regression tests: ${PROJECT_SOURCE_DIR}/tests/do_regtest.py ${CMAKE_RUNTIME_OUTPUT_DIRECTORY} ${__cp2k_ext}\n"
 )
 
 # files needed for cmake
@@ -1449,11 +1492,6 @@ install(
   DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/cp2k"
   FILES_MATCHING
   PATTERN "*.cmake")
-
-if(CP2K_INSTALL_UNITTESTS)
-  install(FILES "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/unit_tests_${__cp2k_ext}.txt"
-          DESTINATION "${CMAKE_INSTALL_BINDIR}")
-endif()
 
 # Create symlink: popt -> psmp, sopt -> ssmp
 foreach(__ext_pair "psmp:popt" "ssmp:sopt")

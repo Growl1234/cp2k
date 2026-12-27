@@ -689,7 +689,7 @@ a converged production calculation.
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 python /path/to/cp2k/python/examples/compare_ase.py \
   --command '/path/to/cp2k/build/bin/cp2k.psmp -s' \
-  --library /path/to/cp2k/build/src/libcp2k.so --steps 12
+  --library /path/to/cp2k/build/lib/libcp2k.so --steps 12
 ```
 
 For typical DFT jobs, electronic-structure work can dominate interface overhead. The direct

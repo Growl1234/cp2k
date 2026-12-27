@@ -83,7 +83,7 @@ COPY ./tests ./tests
 COPY ./tools/build_utils ./tools/build_utils
 COPY ./tools/conventions ./tools/conventions
 
-RUN ./make_cp2k.sh -cv psmp  -gpu A40 -j${NUM_PROCS} -mpi mpich -df elpa -df libtorch -df sirius -ef cusolver_mp -ef libxc_gpu && rm -rf ./build
+RUN ./make_cp2k.sh -cv psmp  -gpu A40 -j${NUM_PROCS} -mpi mpich -df elpa -df libtorch -df sirius -ef cusolver_mp -ef libxc_gpu && rm -rf ./build/src
 
 ###### Stage 3: Install CP2K ######
 
@@ -93,7 +93,7 @@ ARG APT_GET="apt-get -o APT::Sandbox::User=root -qq"
 
 RUN ${APT_GET} update && \
     ${APT_GET} install --no-install-recommends \
-    g++ gcc gfortran \
+    g++ gcc gfortran cmake \
     python3 \
     && rm -rf /var/lib/apt/lists/*
 
@@ -123,7 +123,9 @@ COPY ./benchmarks/CI ./benchmarks/CI
 COPY --from=build_cp2k /etc/ld.so.conf.d/cp2k.conf /etc/ld.so.conf.d/cp2k.conf
 RUN ldconfig
 
-# Run CP2K regression test
+# Run CTest from the build tree, then test the installed CP2K executable.
+COPY --from=build_cp2k /opt/cp2k/build ./build
+RUN ln -s install/share/cp2k/data data
 RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_tests --keepalive --mpiranks 1 --ompthreads 1 --maxtasks 16 --keepalive --timeout 400 2>&1 | tee /mnt/report.log; \
     grep -q '^Status:' /mnt/report.log || printf "\nSummary: Regression test run failed\nStatus: FAILED\n" | tee -a /mnt/report.log
 

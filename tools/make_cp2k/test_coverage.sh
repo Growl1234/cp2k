@@ -155,6 +155,11 @@ if [[ -n "${REGTEST_ARGS}" ]]; then
     echo "       (use --shm-size=1g with docker or podman)"
     exit 1
   fi
+  # The coverage files normally live in build/src, one level below CTest.
+  if [[ -f "${BUILD_DIR%/src}/CTestTestfile.cmake" ]]; then
+    ctest --test-dir "${BUILD_DIR%/src}" --output-on-failure --no-tests=error ||
+      echo "WARNING: Unit tests failed, continuing with coverage analysis"
+  fi
   echo -e "\n========== Running Regtests =========="
   read -ra REGTEST_ARGV <<< "${REGTEST_ARGS}"
   # A failure of the regression tests does not prevent the coverage analysis

@@ -76,7 +76,7 @@ COPY ./tests ./tests
 COPY ./tools/build_utils ./tools/build_utils
 COPY ./tools/conventions ./tools/conventions
 
-RUN ./make_cp2k.sh -cv psmp -gv 11 -gpu none -j${NUM_PROCS} -mpi mpich  && rm -rf ./build
+RUN ./make_cp2k.sh -cv psmp -gv 11 -gpu none -j${NUM_PROCS} -mpi mpich  && rm -rf ./build/src
 
 ###### Stage 3: Install CP2K ######
 
@@ -86,7 +86,7 @@ ARG APT_GET="apt-get -o APT::Sandbox::User=root -qq"
 
 RUN ${APT_GET} update && \
     ${APT_GET} install --no-install-recommends \
-    g++ g++-11 gcc gcc-11 gfortran gfortran-11 \
+    g++ g++-11 gcc gcc-11 gfortran gfortran-11 cmake \
     python3 \
     && rm -rf /var/lib/apt/lists/*
 
@@ -109,7 +109,9 @@ COPY ./benchmarks/CI ./benchmarks/CI
 COPY --from=build_cp2k /etc/ld.so.conf.d/cp2k.conf /etc/ld.so.conf.d/cp2k.conf
 RUN ldconfig
 
-# Run CP2K regression test
+# Run CTest from the build tree, then test the installed CP2K executable.
+COPY --from=build_cp2k /opt/cp2k/build ./build
+RUN ln -s install/share/cp2k/data data
 RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_tests --keepalive 2>&1 | tee /mnt/report.log; \
     grep -q '^Status:' /mnt/report.log || printf "\nSummary: Regression test run failed\nStatus: FAILED\n" | tee -a /mnt/report.log
 

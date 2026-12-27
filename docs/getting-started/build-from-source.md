@@ -178,8 +178,8 @@ The intended output is something like this, with the block of compiler options o
 ```
 
 The script `install/bin/launch` alternatively runs a command within the CP2K environment without
-sourcing `cp2k_env` in the current shell, and the script `install/bin/run_tests` starts a regression
-test run, e.g.
+sourcing `cp2k_env` in the current shell. The script `install/bin/run_tests` runs CTest in the
+build directory when unit tests are enabled, followed by the input-based regression tests.
 
 ```shell
 /opt/cp2k/install/bin/launch cp2k.psmp -v
@@ -627,9 +627,9 @@ Along with some options with CP2K:
   directory, which CP2K prioritizes when attempting to retrieve the data. It should *always* be
   specified as an absolute path. It is created by copying over the existing `data` directory to the
   location during installation. Default is `share/cp2k/data` under `-DCMAKE_INSTALL_PREFIX`.
-- `-DCP2K_INSTALL_UNITTESTS` Specifies whether to build and install unit-test executables. Default
-  is `ON`, which also generates a list `unit_tests_{version}.txt` alongside the executables to be
-  picked up in subsequent [regtesting](../development/regtesting).
+- `-DBUILD_TESTING` builds the standalone unit tests and registers them with CTest. The default is
+  `ON`. Run them with `ctest --test-dir build --output-on-failure` before removing the build tree.
+  See [Regression Testing](../development/regtesting.md) for the input-based tests.
 - `-DCP2K_ENABLE_CONSISTENCY_CHECKS` Only used to ensure consistency between existing source files
   and known filenames in a [dashboard test](https://dashboard.cp2k.org/archive/misc/index.html).
 - `-DCP2K_USE_CRAY_PM_ENERGY` Enables power monitoring on Cray systems.
@@ -685,10 +685,9 @@ command `cmake --build build --target install -j 32`.
 Two directories will be created under `CP2K_ROOT` in this procedure.
 
 - `build/` (name determined by CMake `-B` or `--build` options) contains the CMake build tree and
-  cache. It can be preserved for future rebuilds of CP2K with the same configuration. It can also be
-  removed after installation in order to save disk space or to make way for reconfiguring and
-  rebuilding from scratch; either the CMake command `cmake --build build --target clean` or the
-  generic `rm -r build/` will work.
+  cache. Executables go to `build/bin/` and shared and static libraries go to `build/lib/` by
+  default. Keep the build tree for unit tests and incremental builds. After testing and
+  installation you can remove it to save disk space.
 - `install/` (name determined by `-DCMAKE_INSTALL_PREFIX`) contains the installed CP2K files. Unlike
   `build/`, `install/` must be kept in place as it includes several important subdirectories:
   - `bin` for binary executables and soft links;
@@ -696,5 +695,5 @@ Two directories will be created under `CP2K_ROOT` in this procedure.
   - `lib` or `lib64` (name determined by `-DCMAKE_INSTALL_LIBDIR`) for libraries; and
   - `share` for some other files such as basis data (`-DCP2K_DATA_DIR`).
 
-Binary executables under `install/bin/` include the main `cp2k.psmp` program, some auxiliary tools
-like `graph.psmp`, and with `-DCP2K_INSTALL_UNITTESTS=ON`, a number of unit tests `*_unittest.psmp`.
+The `install/bin/` directory contains the main program, such as `cp2k.psmp`, and auxiliary tools
+such as `graph.psmp`. The `*_unittest.psmp` executables stay in the build tree.
